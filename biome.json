@@ -1,0 +1,17 @@
+{
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
+  "formatter": {
+    "indentStyle": "space",
+    "lineWidth": 90
+  },
+  "linter": {
+    "domains": { "next": "recommended", "react": "recommended" }
+  },
+  "css": {
+    "parser": { "tailwindDirectives": true }
+  }
+}
