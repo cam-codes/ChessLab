@@ -1,0 +1,20 @@
+# Allow only the files used to build the web app.
+**
+!.nvmrc
+!package.json
+!package-lock.json
+!go.mod
+!go.sum
+!next.config.ts
+!tsconfig.json
+!app/
+!components/
+!internal/
+!public/
+
+# Keep local files out even within source directories.
+**/.env*
+**/.DS_Store
+**/node_modules
+**/*.key
+**/*.pem

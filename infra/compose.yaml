@@ -1,0 +1,11 @@
+services:
+  web:
+    image: ${CHESSLAB_IMAGE:?supply the tested image digest}
+    ports:
+      - "127.0.0.1:${CHESSLAB_PORT:?supply the environment port}:3000"
+    init: true
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    logging:
+      driver: local
