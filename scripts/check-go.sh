@@ -1,7 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-unformatted=$(gofmt -l app cmd internal)
+unformatted=
+for directory in app cmd internal; do
+  if [[ -d $directory ]]; then
+    files=$(gofmt -l "$directory")
+    if [[ -n $files ]]; then
+      unformatted+="$files"$'\n'
+    fi
+  fi
+done
 if [[ -n $unformatted ]]; then
   printf 'Run gofmt on these files\n%s\n' "$unformatted" >&2
   exit 1
