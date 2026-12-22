@@ -17,6 +17,7 @@ if [[ -n $unformatted_files ]]; then
 fi
 go mod tidy -diff
 go vet ./...
+mkdir -p backend
 go test -race -shuffle=on -count=1 -coverprofile=backend/coverage.out ./...
 minimum_coverage=95
 go tool cover -func=backend/coverage.out |
