@@ -36,13 +36,14 @@ Next.js Go routes are experimental. They require Turbopack, `experimental.goRout
 - Player insights and training collections
 - VM deployment through GitHub Actions
 
-See [chesslab.plan.md](chesslab.plan.md) for the architecture, milestones, testing approach and deployment plan.
+See [chesslab.plan.md](docs/chesslab.plan.md) for the architecture, milestones, testing approach and deployment plan.
 
 ## Getting started
 
-The starter app serves the ChessLab homepage and a Go health check. Use Node.js 24.24.0 (`.nvmrc`) and Go 1.27.5 (`go.mod`). With Go on your PATH and [nvm](https://github.com/nvm-sh/nvm) installed, run the following from the repository root.
+The starter app serves the ChessLab homepage and a Go health check. Use Node.js 24.24.0 (`frontend/.nvmrc`) and Go 1.27.5 (`go.mod`). With Go on your PATH and [nvm](https://github.com/nvm-sh/nvm) installed, run the following from the repository root.
 
 ```sh
+cd frontend
 nvm install
 npm ci
 npm run dev
@@ -51,6 +52,8 @@ npm run dev
 Open [localhost:3000](http://localhost:3000) and follow **Check API health**. A working Go route returns `{"status":"ok"}` from [`GET /api/health`](http://localhost:3000/api/health). This checks the Next.js and Go integration without requiring a database or Stockfish.
 
 ### Checks and production build
+
+From `frontend/` run
 
 ```sh
 npm run check:go
@@ -65,14 +68,38 @@ The container check requires Docker and Docker Compose. Run `npm run test:image`
 
 On pushes to `main`, the workflow publishes the tested image. Automated staging and production deployments are pending a deployment workflow and a configured host. The local deployment script is in `infra/deploy.sh`.
 
+CI reuses Go compilation results and Docker build layers through GitHub Actions caches. The first run populates the caches. Hosted runners still install Playwright's Chromium shell and system dependencies for browser tests on each run. The publishing job loads the tested image with Docker, pushes it to the registry, and records the resulting digest.
+
 `npm test` uses Bash, curl and jq to start the production build on loopback port 3100, check the homepage and Go route, then stop the server. Set `PORT` to use a different port. Run `npm start` to serve the build yourself.
 
 ### Local PostgreSQL
 
-Use `docker compose up -d --wait postgres` to start PostgreSQL 18. The default development connection is `postgresql://chesslab:chesslab@127.0.0.1:5432/chesslab`. Set `POSTGRES_PORT` to change the host port or `POSTGRES_PASSWORD` before the first start to choose a password. `docker compose down` stops the service and preserves the data volume.
+From the repository root, use `docker compose -f infra/compose.dev.yaml up -d --wait postgres` to start PostgreSQL 18. The default development connection is `postgresql://chesslab:chesslab@127.0.0.1:5432/chesslab`. Set `POSTGRES_PORT` to change the host port or `POSTGRES_PASSWORD` before the first start to choose a password. Use the same Compose file with `down` to stop the service and preserve the data volume.
+
+### Run with Docker
+
+From the repository root, `./scripts/dev-up.sh` builds and starts the web app and PostgreSQL. The app listens on port 3000 by default. Stop both services with
+
+```sh
+docker compose -p chesslab-dev -f infra/compose.dev.yaml -f infra/compose.local.yaml down
+```
+
+For the prebuilt image used by CI, `./scripts/ci-up.sh` starts `chesslab:tested` on port 3310. Set `CHESSLAB_IMAGE` and `CHESSLAB_PORT` to use another local image or port. Stop it with
+
+```sh
+CHESSLAB_IMAGE=chesslab:tested CHESSLAB_PORT=3310 docker compose -p chesslab-ci -f infra/compose.yaml down
+```
+
+### GitHub Actions
+
+`ci.yml` runs Go and web checks, calls `build.yml` to build and test the container, and reports the ChessLab merge gate. After a successful push to `main`, it publishes the tested image. `build.yml` uses the shared Docker build cache and uploads the image archive for publishing.
+
+VM creation, staging and release deployment, and rollback workflows are planned. `infra/deploy.sh` already provides deployment and rollback on a configured host, with local simulation checks in `tests/deploy.sh`.
 
 ### Repository layout
 
-- `app/` holds Next.js pages and Go HTTP handlers. Shared React components live in `components/`.
-- `internal/` reserves the Go packages for chess, PGN replay, engine analysis, jobs, reports and storage. The curated replay fixture is [testdata/game1.pgn](testdata/game1.pgn). Personal PGN exports at the repository root stay local.
-- `cmd/worker/` and `migrations/` are reserved for the background worker and database schema. Directories containing only `.gitkeep` mark future work.
+- `frontend/` holds the Next.js app, Go HTTP handlers, React components and browser tests.
+- `backend/internal/` reserves Go packages for chess, PGN replay, engine analysis, jobs, reports and storage. The curated replay fixture is [tests/fixtures/game1.pgn](tests/fixtures/game1.pgn). Personal PGN exports can go in the ignored `tests/local/` directory.
+- `backend/cmd/worker/` and `backend/migrations/` are reserved for the background worker and database schema. Directories containing only `.gitkeep` mark future work.
+- `infra/` contains the Docker build and Compose files, `scripts/` holds development checks, and `tests/` contains shell checks and fixtures.
+- `go.mod` stays at the root to provide one Go module for both the Next.js handlers and the backend packages. The `go 1.24.0` line sets the minimum Go version and language behavior. `toolchain go1.27.5` selects the preferred toolchain when automatic toolchain selection is enabled.

@@ -1,0 +1,71 @@
+name: Build and test web image
+
+on:
+  workflow_call:
+    outputs:
+      artifact_name:
+        description: Name of the tested image archive
+        value: ${{ jobs.image.outputs.artifact_name }}
+
+permissions:
+  contents: read
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  image:
+    name: Container and browser tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    outputs:
+      artifact_name: tested-web-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      - run: npx playwright install --with-deps --only-shell chromium
+        working-directory: frontend
+      - uses: docker/setup-buildx-action@v3
+      - name: Check Dockerfile
+        run: docker build --check -f infra/Dockerfile .
+      - name: Build web image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infra/Dockerfile
+          load: true
+          tags: chesslab:tested
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=https://github.com/cam-codes/ChessLab
+          cache-from: type=gha,scope=chesslab-web
+          cache-to: type=gha,scope=chesslab-web,mode=max,ignore-error=true
+      - run: npm run test:image
+        working-directory: frontend
+        env:
+          CHESSLAB_USE_BUILT_IMAGE: "1"
+      - name: Keep browser failure evidence
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-failures
+          path: frontend/test-results/
+          retention-days: 7
+      - name: Save the tested image for publishing
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: docker save chesslab:tested -o "$RUNNER_TEMP/web.tar"
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: tested-web-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/web.tar
+          if-no-files-found: error
+          retention-days: 2
