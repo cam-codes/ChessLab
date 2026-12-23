@@ -1,70 +1,199 @@
-name: Build and test web image
+name: Build, Test, & Push
 
 on:
-  workflow_call:
-    outputs:
-      artifact_name:
-        description: Name of the tested image archive
-        value: ${{ jobs.image.outputs.artifact_name }}
+  pull_request:
+    branches: [main]
+  merge_group:
+  push:
+    branches: [main]
+    tags: ['*']
 
 permissions:
   contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   NEXT_TELEMETRY_DISABLED: "1"
 
 jobs:
-  image:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
+  build-backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+
     outputs:
-      artifact_name: tested-web-${{ github.run_attempt }}
+      commit: ${{ steps.meta.outputs.commit }}
+      tag: ${{ steps.meta.outputs.tag }}
+
     steps:
-      - uses: actions/checkout@v7
+      - name: Checkout Repo
+        uses: actions/checkout@v4
         with:
-          persist-credentials: false
-      - uses: actions/setup-node@v7
+          fetch-depth: 0 # get tags
+
+      # ---------------------------
+      # Get git info for build tags
+      # ---------------------------
+      - name: Compute Tags
+        id: meta
+        run: |
+          top_level=$(git rev-parse --show-toplevel)
+          cd $top_level
+          COMMIT=${{ github.sha }}
+          TAG=$(git describe --tags --exact-match 2>/dev/null || echo "")
+          LATEST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
+
+          echo "commit=$COMMIT" >> $GITHUB_OUTPUT
+          echo "tag=$TAG" >> $GITHUB_OUTPUT
+          echo "latest=$LATEST_TAG" >> $GITHUB_OUTPUT
+
+      # ---------------------------
+      # Docker setup
+      # ---------------------------
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to GitHub Container Registry
+        if: github.event_name == 'push'
+        uses: docker/login-action@v2
         with:
-          node-version-file: frontend/.nvmrc
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - run: npm ci
-        working-directory: frontend
-      - run: npx playwright install --with-deps --only-shell chromium
-        working-directory: frontend
-      - uses: docker/setup-buildx-action@v3
-      - name: Check Dockerfile
-        run: docker build --check -f infra/Dockerfile .
-      - name: Build web image
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # ---------------------------
+      # Build backend image with caching
+      # ---------------------------
+      - name: Build Backend Image
         uses: docker/build-push-action@v6
         with:
           context: .
-          file: infra/Dockerfile
-          load: true
-          tags: chesslab:tested
+          file: backend/Dockerfile
+          build-args: |
+            GIT_COMMIT=${{ steps.meta.outputs.commit }}
+            GIT_TAG=${{ steps.meta.outputs.tag }}
+            LATEST_TAG=${{ steps.meta.outputs.latest }}
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/chesslab-backend:${{ github.sha }}
+            ${{ steps.meta.outputs.tag != '' && format('ghcr.io/{0}/chesslab-backend:{1}', github.repository_owner, steps.meta.outputs.tag) || '' }}
+          cache-to: type=gha,mode=max
+          cache-from: type=gha
+          load: true # <-- makes the image available locally for docker-compose up
+          push: ${{ github.event_name == 'push' }}
+
+  build-frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # get tags
+
+      # ---------------------------
+      # Get git info for build tags
+      # ---------------------------
+      - name: Compute Tags
+        id: meta
+        run: |
+          top_level=$(git rev-parse --show-toplevel)
+          cd $top_level
+          COMMIT=${{ github.sha }}
+          TAG=$(git describe --tags --exact-match 2>/dev/null || echo "")
+          LATEST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
+
+          echo "commit=$COMMIT" >> $GITHUB_OUTPUT
+          echo "tag=$TAG" >> $GITHUB_OUTPUT
+          echo "latest=$LATEST_TAG" >> $GITHUB_OUTPUT
+
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to GitHub Container Registry
+        if: github.event_name == 'push'
+        uses: docker/login-action@v2
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # ---------------------------
+      # Install Node + dependencies
+      # ---------------------------
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+          node-version-file: frontend/.nvmrc
+
+      - name: npm ci
+        run: npm ci
+        working-directory: frontend
+
+      - name: Check Dockerfile
+        run: docker build --check -f frontend/Dockerfile .
+
+      # ---------------------------
+      # Build Web Image
+      # ---------------------------
+      - name: Build Web Image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: frontend/Dockerfile
+          build-args: |
+            GIT_COMMIT=${{ github.sha }}
+            GIT_TAG=${{ steps.meta.outputs.tag }}
+            LATEST_TAG=${{ steps.meta.outputs.latest }}
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/chesslab-frontend:${{ steps.meta.outputs.commit }}
+            ${{ steps.meta.outputs.tag != '' && format('ghcr.io/{0}/chesslab-frontend:{1}', github.repository_owner, steps.meta.outputs.tag) || '' }}
           labels: |
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.source=https://github.com/cam-codes/ChessLab
           cache-from: type=gha,scope=chesslab-web
           cache-to: type=gha,scope=chesslab-web,mode=max,ignore-error=true
-      - run: npm run test:image
+          load: true # <-- makes the image available locally for docker-compose up
+          push: ${{ github.event_name == 'push' }}
+
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v7
+
+      # ---------------------------
+      # Install Node + dependencies
+      # ---------------------------
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+          node-version-file: frontend/.nvmrc
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: npm ci
+        run: npm ci
         working-directory: frontend
-        env:
-          CHESSLAB_USE_BUILT_IMAGE: "1"
-      - name: Keep browser failure evidence
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: playwright-failures
-          path: frontend/test-results/
-          retention-days: 7
-      - name: Save the tested image for publishing
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: docker save chesslab:tested -o "$RUNNER_TEMP/web.tar"
-      - uses: actions/upload-artifact@v7
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        with:
-          name: tested-web-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/web.tar
-          if-no-files-found: error
-          retention-days: 2
+
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps --only-shell chromium
+        working-directory: frontend
+
+      - name: Run end-to-end tests
+        run: E2E_ENV=local npx playwright test
+        working-directory: frontend

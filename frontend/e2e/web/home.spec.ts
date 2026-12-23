@@ -23,3 +23,17 @@ test("the homepage links to the live Go health endpoint", async ({ page }) => {
   expect(await response.json()).toEqual({ status: "ok" });
   expect(errors).toEqual([]);
 });
+
+test("the footer shows build information and links to the source", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: "Source code" })).toHaveAttribute(
+    "href",
+    "https://github.com/cam-codes/ChessLab",
+  );
+  await page.getByText("Build information").click();
+  await expect(page.getByText("Commit", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Build info API" })).toHaveAttribute(
+    "href",
+    "/api/build-info",
+  );
+});

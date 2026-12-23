@@ -1,0 +1,6 @@
+# Limit the build context to the Go module and backend sources.
+**
+!go.mod
+!go.sum
+!backend/
+**/coverage.out

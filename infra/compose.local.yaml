@@ -1,8 +1,8 @@
 services:
-  web:
+  frontend:
     build:
       context: ..
-      dockerfile: infra/Dockerfile
-    image: chesslab:local
+      dockerfile: frontend/Dockerfile
+    image: chesslab-frontend:local
     ports:
       - "127.0.0.1:${CHESSLAB_PORT:-3000}:3000"

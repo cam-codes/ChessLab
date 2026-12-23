@@ -1,0 +1,39 @@
+name: Promote release to production
+
+on:
+  workflow_call:
+    inputs:
+      image:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      image:
+        description: Published ChessLab image digest
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  staging:
+    uses: ./.github/workflows/deploy-staging.yml
+    with:
+      image: ${{ inputs.image }}
+
+  production:
+    needs: staging
+    runs-on: [self-hosted, linux, chesslab-deployer]
+    environment: production
+    concurrency:
+      group: chesslab-deploy-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+      - name: Deploy production
+        env:
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+          GCP_VM_NAME: ${{ secrets.GCP_VM_NAME || 'chesslab' }}
+          IMAGE: ${{ inputs.image }}
+        run: bash scripts/deploy-to-vm.sh production "$IMAGE"

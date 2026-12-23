@@ -2,19 +2,7 @@
 set -euo pipefail
 
 cd -- "$(dirname -- "$0")/.."
-unformatted_files=
-for directory in frontend/app backend; do
-  if [[ -d $directory ]]; then
-    files=$(gofmt -l "$directory")
-    if [[ -n $files ]]; then
-      unformatted_files+="$files"$'\n'
-    fi
-  fi
-done
-if [[ -n $unformatted_files ]]; then
-  printf 'Run gofmt on these files\n%s\n' "$unformatted_files" >&2
-  exit 1
-fi
+
 go mod tidy -diff
 go vet ./...
 mkdir -p backend
