@@ -2,7 +2,7 @@ import { Rook } from "@/components/rook";
 
 export default function Home() {
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center px-6 text-center">
+    <main className="flex flex-1 flex-col items-center justify-center px-6 text-center">
       <Rook />
       <h1 className="mt-6 font-serif text-6xl tracking-tight sm:text-7xl">ChessLab</h1>
       <p className="mt-4 text-balance text-lg text-stone-600">

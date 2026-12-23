@@ -10,6 +10,7 @@
 !frontend/tsconfig.json
 !frontend/app/
 !frontend/components/
+!frontend/lib/
 !frontend/public/
 !backend/
 

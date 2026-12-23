@@ -8,12 +8,12 @@
     "start": "next start",
     "format": "biome check --write . && go -C .. fmt ./...",
     "lint": "biome ci --error-on-warnings .",
+    "lint:fix": "biome check --write .",
     "check:go": "bash ../scripts/check-go.sh",
     "check:web": "npm run lint && npm run typecheck && npm run build && npm test",
     "check": "npm run check:go && npm run check:web && npm run test:e2e && bash ../tests/deploy.sh",
     "test": "bash ../tests/smoke.sh",
     "test:e2e": "playwright test",
-    "test:image": "bash ../tests/image.sh",
     "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {

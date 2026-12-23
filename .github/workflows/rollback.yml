@@ -1,0 +1,30 @@
+name: Roll back deployment
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment to roll back
+        required: true
+        type: choice
+        options: [staging, production]
+
+permissions:
+  contents: read
+
+jobs:
+  rollback:
+    runs-on: [self-hosted, linux, chesslab-deployer]
+    environment: ${{ inputs.environment }}
+    concurrency:
+      group: chesslab-deploy-${{ inputs.environment }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+      - name: Restore the previous healthy release
+        env:
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_ZONE: ${{ vars.GCP_ZONE }}
+          GCP_VM_NAME: ${{ vars.GCP_VM_NAME || 'chesslab' }}
+          TARGET_ENVIRONMENT: ${{ inputs.environment }}
+        run: bash scripts/deploy-to-vm.sh "$TARGET_ENVIRONMENT" rollback
